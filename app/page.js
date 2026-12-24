@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import styles from "./page.module.css";
 
@@ -134,6 +134,111 @@ function ProjectMedia({ media }) {
 
 export default function Home() {
   const [activeFolder, setActiveFolder] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [positions, setPositions] = useState({});
+  const [dragging, setDragging] = useState(null);
+  const [marquee, setMarquee] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [windowMotion, setWindowMotion] = useState(null);
+  const archiveRef = useRef(null);
+  const folderRefs = useRef({});
+  const gesture = useRef(null);
+  const previewRef = useRef(null);
+  const titleRef = useRef(null);
+  const motionTimer = useRef(null);
+  const reduceMotion = useRef(false);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => { reduceMotion.current = query.matches; };
+    update(); query.addEventListener("change", update);
+    return () => { query.removeEventListener("change", update); clearTimeout(motionTimer.current); };
+  }, []);
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const bounds = () => archiveRef.current.getBoundingClientRect();
+  const locate = (folder) => {
+    const rect = folderRefs.current[folder].getBoundingClientRect();
+    const parent = bounds();
+    return { x: rect.left - parent.left, y: rect.top - parent.top, width: rect.width, height: rect.height };
+  };
+  const openFolder = (folder) => {
+    const origin = locate(folder);
+    setActiveFolder(folder);
+    setSelected([]);
+    if (!reduceMotion.current) {
+      setWindowMotion({ folder, origin, phase: "opening" });
+      clearTimeout(motionTimer.current);
+      motionTimer.current = setTimeout(() => setWindowMotion(null), 480);
+    }
+  };
+  const closeFolder = () => {
+    if (reduceMotion.current || !windowMotion && !activeFolder) { setActiveFolder(null); return; }
+    const origin = locate(activeFolder);
+    setWindowMotion({ folder: activeFolder, origin, phase: "closing" });
+    clearTimeout(motionTimer.current);
+    motionTimer.current = setTimeout(() => { setActiveFolder(null); setWindowMotion(null); }, 360);
+  };
+  const onFolderDown = (event, folder) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const group = selected.includes(folder) ? selected : [folder];
+    const initial = Object.fromEntries(group.map(item => [item, locate(item)]));
+    gesture.current = { kind: "folder", folder, group, initial, x: event.clientX, y: event.clientY, moved: false, lastX: event.clientX };
+    if (!selected.includes(folder)) setSelected([folder]);
+  };
+  const onFolderMove = (event) => {
+    const current = gesture.current;
+    if (!current || current.kind !== "folder") return;
+    const dx = event.clientX - current.x, dy = event.clientY - current.y;
+    if (!current.moved && Math.hypot(dx, dy) < 6) return;
+    current.moved = true;
+    const parent = bounds();
+    const minDx = Math.max(...current.group.map(item => -current.initial[item].x));
+    const maxDx = Math.min(...current.group.map(item => parent.width - current.initial[item].width - current.initial[item].x));
+    const minDy = Math.max(...current.group.map(item => -current.initial[item].y));
+    const maxDy = Math.min(...current.group.map(item => parent.height - current.initial[item].height - current.initial[item].y));
+    const x = clamp(dx, minDx, maxDx), y = clamp(dy, minDy, maxDy);
+    setPositions(previous => ({ ...previous, ...Object.fromEntries(current.group.map(item => [item, { x: current.initial[item].x + x, y: current.initial[item].y + y }])) }));
+    setDragging({ group: current.group, tilt: clamp((event.clientX - current.lastX) * .35, -4, 4) });
+    current.lastX = event.clientX;
+  };
+  const onFolderUp = (event) => {
+    const current = gesture.current;
+    if (!current || current.kind !== "folder") return;
+    gesture.current = null;
+    setDragging(null);
+    if (!current.moved) openFolder(current.folder);
+  };
+  const onDesktopDown = (event) => {
+    if (event.button !== 0 || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const rect = bounds();
+    gesture.current = { kind: "marquee", x: event.clientX - rect.left, y: event.clientY - rect.top };
+    setSelected([]);
+  };
+  const onDesktopMove = (event) => {
+    if (gesture.current?.kind !== "marquee") return;
+    const rect = bounds(), start = gesture.current;
+    const x = clamp(event.clientX - rect.left, 0, rect.width), y = clamp(event.clientY - rect.top, 0, rect.height);
+    const box = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x-start.x), height: Math.abs(y-start.y) };
+    setMarquee(box);
+    setSelected(folders.filter(folder => {
+      const item = locate(folder);
+      return item.x < box.left + box.width && item.x + item.width > box.left && item.y < box.top + box.height && item.y + item.height > box.top;
+    }));
+  };
+  const onDesktopUp = () => { if (gesture.current?.kind === "marquee") { gesture.current = null; setMarquee(null); } };
+  const onPointerMotion = (event) => {
+    if (titleRef.current && !reduceMotion.current && event.pointerType === "mouse") {
+      titleRef.current.style.setProperty("--parallax-x", `${((event.clientX / window.innerWidth) - .5) * 8}px`);
+      titleRef.current.style.setProperty("--parallax-y", `${((event.clientY / window.innerHeight) - .5) * 6}px`);
+    }
+    if (previewRef.current && preview) {
+      previewRef.current.style.setProperty("--cursor-x", `${event.clientX}px`);
+      previewRef.current.style.setProperty("--cursor-y", `${event.clientY}px`);
+    }
+  };
   const [activeProject, setActiveProject] = useState(null);
   const selectedProject = activeProject ? projects[activeProject] : null;
   const selectedMedia = selectedProject?.media ?? (selectedProject?.image ? [{
@@ -144,7 +249,7 @@ export default function Home() {
     alt: selectedProject.imageAlt,
   }] : []);
   return (
-    <main className={styles.archive}>
+    <main ref={archiveRef} className={styles.archive} onPointerMove={onPointerMotion}>
       <header className={styles.header}>
         <p className={styles.name}>WON JIYEON</p>
 
@@ -161,10 +266,15 @@ export default function Home() {
         </address>
       </header>
 
-      {!activeFolder ? <section className={styles.folderGrid} aria-label="Project folders">
+      <section className={`${styles.folderGrid} ${activeFolder ? styles.folderGridHidden : ""}`} aria-label="Project folders" onPointerDown={onDesktopDown} onPointerMove={onDesktopMove} onPointerUp={onDesktopUp} onPointerCancel={onDesktopUp}>
+        {marquee && <div className={styles.marquee} style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }} />}
         {folders.map((folder) => (
-          <article className={styles.folder} key={folder}>
-            {(["INTERACTION"].includes(folder) || projects[folder]) && <button type="button" className={styles.folderHitArea} aria-label={`${folder} 폴더 열기`} onClick={() => setActiveFolder(folder)} />}
+          <article ref={node => { folderRefs.current[folder] = node; }} className={`${styles.folder} ${selected.includes(folder) ? styles.selectedFolder : ""} ${dragging?.group.includes(folder) ? styles.draggedFolder : ""}`} key={folder} style={positions[folder] ? { position: "fixed", left: positions[folder].x, top: positions[folder].y, transform: `rotate(${dragging?.group.includes(folder) ? dragging.tilt : 0}deg)` } : undefined} onPointerDown={event => onFolderDown(event, folder)} onPointerMove={onFolderMove} onPointerUp={onFolderUp} onPointerCancel={() => { gesture.current = null; setDragging(null); }}>
+            {(["INTERACTION"].includes(folder) || projects[folder]) && <button type="button" className={styles.folderHitArea} aria-label={`${folder} 폴더 열기`} onClick={event => { if (event.detail === 0) openFolder(folder); }} />}
+            <div className={styles.folderArtwork}>
+              <div className={styles.folderPapers} aria-hidden="true">
+                {[0, 1, 2].map(index => <span className={styles.folderPaper} key={index} style={{ "--paper-index": index, backgroundImage: `url(${projects[folder].image || (folder === "EDITORIAL DESIGN" ? "/musicbook_image.png" : "/cursor-chrome.png")})` }} />)}
+              </div>
             <Image
               className={styles.folderIcon}
               src="/folder.png"
@@ -172,11 +282,14 @@ export default function Home() {
               width={736}
               height={736}
               priority
+              draggable={false}
             />
+            </div>
             <p className={styles.folderLabel}>{folder}</p>
           </article>
         ))}
-      </section> : selectedProject ? (
+      </section>
+      {activeFolder && (selectedProject ? (
         <section className={styles.detailWindow} aria-label={`${selectedProject.name} 상세 작업`}>
           <div className={styles.windowBar}>
             <p>Archive / {activeProject}</p>
@@ -239,7 +352,7 @@ export default function Home() {
         <section className={styles.projectWindow} aria-label={`Archive / ${activeFolder}`}>
           <div className={styles.windowBar}>
             <h1>Archive / {activeFolder}</h1>
-            <button type="button" aria-label={`${activeFolder} 폴더 닫기`} onClick={() => setActiveFolder(null)}>[ X ]</button>
+            <button type="button" aria-label={`${activeFolder} 폴더 닫기`} onClick={closeFolder}>[ X ]</button>
           </div>
           <aside className={styles.sidebar}>
             <div className={styles.sidebarFolder}>
@@ -253,14 +366,16 @@ export default function Home() {
             <div className={styles.projectColumns} aria-hidden="true">
               <span /><span>Name</span><span>Type</span><span>Date</span><span />
             </div>
-            {projects[activeFolder] && <button type="button" className={styles.projectRow} onClick={() => setActiveProject(activeFolder)} aria-label={`${projects[activeFolder].name} 상세 작업 열기`}>
+            {projects[activeFolder] && <button type="button" className={styles.projectRow} onPointerEnter={() => setPreview(activeFolder)} onPointerLeave={() => setPreview(null)} onFocus={() => setPreview(activeFolder)} onBlur={() => setPreview(null)} onClick={() => setActiveProject(activeFolder)} aria-label={`${projects[activeFolder].name} 상세 작업 열기`}>
               <span>01</span><span>{projects[activeFolder].name}</span><span>{projects[activeFolder].type}</span><span>{projects[activeFolder].year}</span><span aria-hidden="true">→</span>
             </button>}
           </div>
         </section>
-      )}
+      ))}
+      {preview && activeFolder && !activeProject && <div ref={previewRef} className={styles.cursorPreview} aria-hidden="true"><Image src={projects[preview].image || (preview === "EDITORIAL DESIGN" ? "/musicbook_image.png" : "/cursor-chrome.png")} alt="" width={170} height={120} unoptimized /></div>}
+      {windowMotion && <div className={`${styles.windowTransition} ${windowMotion.phase === "closing" ? styles.windowClosing : ""}`} style={{ "--origin-x": `${windowMotion.origin.x}px`, "--origin-y": `${windowMotion.origin.y}px`, "--origin-w": `${windowMotion.origin.width}px`, "--origin-h": `${windowMotion.origin.height}px` }} aria-hidden="true" />}
 
-      {!selectedProject && <p className={styles.archiveTitle}>Archive</p>}
+      {!selectedProject && <p ref={titleRef} className={styles.archiveTitle}>Archive</p>}
     </main>
   );
 }
