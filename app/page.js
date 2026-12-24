@@ -269,7 +269,8 @@ export default function Home() {
       <section className={`${styles.folderGrid} ${activeFolder ? styles.folderGridHidden : ""}`} aria-label="Project folders" onPointerDown={onDesktopDown} onPointerMove={onDesktopMove} onPointerUp={onDesktopUp} onPointerCancel={onDesktopUp}>
         {marquee && <div className={styles.marquee} style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }} />}
         {folders.map((folder) => (
-          <article ref={node => { folderRefs.current[folder] = node; }} className={`${styles.folder} ${selected.includes(folder) ? styles.selectedFolder : ""} ${dragging?.group.includes(folder) ? styles.draggedFolder : ""}`} key={folder} style={positions[folder] ? { position: "fixed", left: positions[folder].x, top: positions[folder].y, transform: `rotate(${dragging?.group.includes(folder) ? dragging.tilt : 0}deg)` } : undefined} onPointerDown={event => onFolderDown(event, folder)} onPointerMove={onFolderMove} onPointerUp={onFolderUp} onPointerCancel={() => { gesture.current = null; setDragging(null); }}>
+          <div className={styles.folderSlot} key={folder}>
+          <article ref={node => { folderRefs.current[folder] = node; }} className={`${styles.folder} ${selected.includes(folder) ? styles.selectedFolder : ""} ${dragging?.group.includes(folder) ? styles.draggedFolder : ""}`} style={positions[folder] ? { position: "fixed", left: positions[folder].x, top: positions[folder].y, transform: `rotate(${dragging?.group.includes(folder) ? dragging.tilt : 0}deg)` } : undefined} onPointerDown={event => onFolderDown(event, folder)} onPointerMove={onFolderMove} onPointerUp={onFolderUp} onPointerCancel={() => { gesture.current = null; setDragging(null); }}>
             {(["INTERACTION"].includes(folder) || projects[folder]) && <button type="button" className={styles.folderHitArea} aria-label={`${folder} 폴더 열기`} onClick={event => { if (event.detail === 0) openFolder(folder); }} />}
             <div className={styles.folderArtwork}>
               <div className={styles.folderPapers} aria-hidden="true">
@@ -287,6 +288,7 @@ export default function Home() {
             </div>
             <p className={styles.folderLabel}>{folder}</p>
           </article>
+          </div>
         ))}
       </section>
       {activeFolder && (selectedProject ? (

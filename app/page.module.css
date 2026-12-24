@@ -505,3 +505,8 @@
 }
 .folderGrid { min-height: 18vw; }
 @media (max-width: 1024px) { .folderGrid { min-height: 0; } }
+
+.folderSlot { min-width: 0; min-height: 16vw; }
+.folderPaper { opacity: 0; transition: transform 430ms cubic-bezier(.2,.8,.2,1), opacity 180ms ease; }
+.folder:hover .folderPaper, .folder:focus-within .folderPaper { opacity: 1; }
+@media (max-width: 1024px) { .folderSlot { min-height: 0; } }
