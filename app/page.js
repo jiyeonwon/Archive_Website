@@ -144,6 +144,7 @@ export default function Home() {
   const folderRefs = useRef({});
   const gesture = useRef(null);
   const previewRef = useRef(null);
+  const [previewPosition, setPreviewPosition] = useState(null);
   const titleRef = useRef(null);
   const motionTimer = useRef(null);
   const reduceMotion = useRef(false);
@@ -188,6 +189,11 @@ export default function Home() {
   };
   const onFolderMove = (event) => {
     const current = gesture.current;
+    if ((!current || current.kind !== "folder") && event.pointerType === "mouse" && !reduceMotion.current) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const tilt = clamp(((event.clientX - rect.left) / rect.width - .5) * 6, -3, 3);
+      event.currentTarget.style.setProperty("--folder-tilt", `${tilt}deg`);
+    }
     if (!current || current.kind !== "folder") return;
     const dx = event.clientX - current.x, dy = event.clientY - current.y;
     if (!current.moved && Math.hypot(dx, dy) < 6) return;
@@ -229,15 +235,25 @@ export default function Home() {
     }));
   };
   const onDesktopUp = () => { if (gesture.current?.kind === "marquee") { gesture.current = null; setMarquee(null); } };
+  const positionPreview = (event) => {
+    const row = event.currentTarget.closest("[data-project-row]");
+    if (!row || event.pointerType === "touch") { setPreviewPosition(null); return; }
+    const rect = row.getBoundingClientRect();
+    const width = 170, height = 120, gap = 18, edge = 12;
+    const x = clamp(event.clientX + 24, edge, window.innerWidth - width - edge);
+    const candidates = [
+      { left: x, top: rect.bottom + gap },
+      { left: x, top: rect.top - height - gap },
+    ];
+    const available = candidates.find(item => item.top >= edge && item.top + height <= window.innerHeight - edge);
+    setPreviewPosition(available || null);
+  };
   const onPointerMotion = (event) => {
     if (titleRef.current && !reduceMotion.current && event.pointerType === "mouse") {
       titleRef.current.style.setProperty("--parallax-x", `${((event.clientX / window.innerWidth) - .5) * 8}px`);
       titleRef.current.style.setProperty("--parallax-y", `${((event.clientY / window.innerHeight) - .5) * 6}px`);
     }
-    if (previewRef.current && preview) {
-      previewRef.current.style.setProperty("--cursor-x", `${event.clientX}px`);
-      previewRef.current.style.setProperty("--cursor-y", `${event.clientY}px`);
-    }
+
   };
   const [activeProject, setActiveProject] = useState(null);
   const selectedProject = activeProject ? projects[activeProject] : null;
@@ -251,18 +267,16 @@ export default function Home() {
   return (
     <main ref={archiveRef} className={styles.archive} onPointerMove={onPointerMotion}>
       <header className={styles.header}>
-        <p className={styles.name}>WON JIYEON</p>
+        <div className={styles.name}><p>WON JIYEON</p><p>Based in Seoul, KR</p></div>
 
         <div className={styles.profile}>
-          <p>Based in Seoul, KR</p>
           <p>Hongik University</p>
           <p>Visual Communication Design</p>
         </div>
 
         <address className={styles.contact}>
-          <p>[ Contact ]</p>
-          <p>+82 10-3160-8240</p>
-          <p><a href="mailto:jiyeon.direct@gmail.com" aria-label="jiyeon.direct@gmail.com으로 메일 보내기">jiyeon.direct@gmail.com</a></p>
+          <p>Contact</p>
+          <p><a href="mailto:jiyeon.won@icloud.com" aria-label="jiyeon.won@icloud.com으로 메일 보내기">jiyeon.won@icloud.com</a></p>
         </address>
       </header>
 
@@ -270,12 +284,9 @@ export default function Home() {
         {marquee && <div className={styles.marquee} style={{ left: marquee.left, top: marquee.top, width: marquee.width, height: marquee.height }} />}
         {folders.map((folder) => (
           <div className={styles.folderSlot} key={folder}>
-          <article ref={node => { folderRefs.current[folder] = node; }} className={`${styles.folder} ${selected.includes(folder) ? styles.selectedFolder : ""} ${dragging?.group.includes(folder) ? styles.draggedFolder : ""}`} style={positions[folder] ? { position: "fixed", left: positions[folder].x, top: positions[folder].y, transform: `rotate(${dragging?.group.includes(folder) ? dragging.tilt : 0}deg)` } : undefined} onPointerDown={event => onFolderDown(event, folder)} onPointerMove={onFolderMove} onPointerUp={onFolderUp} onPointerCancel={() => { gesture.current = null; setDragging(null); }}>
+          <article ref={node => { folderRefs.current[folder] = node; }} className={`${styles.folder} ${selected.includes(folder) ? styles.selectedFolder : ""} ${dragging?.group.includes(folder) ? styles.draggedFolder : ""}`} style={positions[folder] ? { position: "fixed", left: positions[folder].x, top: positions[folder].y, transform: `rotate(${dragging?.group.includes(folder) ? dragging.tilt : 0}deg)` } : undefined} onPointerDown={event => onFolderDown(event, folder)} onPointerMove={onFolderMove} onPointerLeave={event => event.currentTarget.style.setProperty("--folder-tilt", "0deg")} onPointerUp={onFolderUp} onPointerCancel={() => { gesture.current = null; setDragging(null); }}>
             {(["INTERACTION"].includes(folder) || projects[folder]) && <button type="button" className={styles.folderHitArea} aria-label={`${folder} 폴더 열기`} onClick={event => { if (event.detail === 0) openFolder(folder); }} />}
             <div className={styles.folderArtwork}>
-              <div className={styles.folderPapers} aria-hidden="true">
-                {[0, 1, 2].map(index => <span className={styles.folderPaper} key={index} style={{ "--paper-index": index, backgroundImage: `url(${projects[folder].image || (folder === "EDITORIAL DESIGN" ? "/musicbook_image.png" : "/cursor-chrome.png")})` }} />)}
-              </div>
             <Image
               className={styles.folderIcon}
               src="/folder.png"
@@ -368,13 +379,13 @@ export default function Home() {
             <div className={styles.projectColumns} aria-hidden="true">
               <span /><span>Name</span><span>Type</span><span>Date</span><span />
             </div>
-            {projects[activeFolder] && <button type="button" className={styles.projectRow} onPointerEnter={() => setPreview(activeFolder)} onPointerLeave={() => setPreview(null)} onFocus={() => setPreview(activeFolder)} onBlur={() => setPreview(null)} onClick={() => setActiveProject(activeFolder)} aria-label={`${projects[activeFolder].name} 상세 작업 열기`}>
+            {projects[activeFolder] && <button type="button" className={styles.projectRow} data-project-row onPointerEnter={event => { setPreview(activeFolder); positionPreview(event); }} onPointerMove={positionPreview} onPointerLeave={() => { setPreview(null); setPreviewPosition(null); }} onFocus={() => setPreview(activeFolder)} onBlur={() => { setPreview(null); setPreviewPosition(null); }} onClick={() => setActiveProject(activeFolder)} aria-label={`${projects[activeFolder].name} 상세 작업 열기`}>
               <span>01</span><span>{projects[activeFolder].name}</span><span>{projects[activeFolder].type}</span><span>{projects[activeFolder].year}</span><span aria-hidden="true">→</span>
             </button>}
           </div>
         </section>
       ))}
-      {preview && activeFolder && !activeProject && <div ref={previewRef} className={styles.cursorPreview} aria-hidden="true"><Image src={projects[preview].image || (preview === "EDITORIAL DESIGN" ? "/musicbook_image.png" : "/cursor-chrome.png")} alt="" width={170} height={120} unoptimized /></div>}
+      {preview && previewPosition && activeFolder && !activeProject && <div ref={previewRef} className={styles.cursorPreview} style={{ left: previewPosition.left, top: previewPosition.top }} aria-hidden="true"><Image src={projects[preview].image || (preview === "EDITORIAL DESIGN" ? "/musicbook_image.png" : "/cursor-chrome.png")} alt="" width={170} height={120} unoptimized /></div>}
       {windowMotion && <div className={`${styles.windowTransition} ${windowMotion.phase === "closing" ? styles.windowClosing : ""}`} style={{ "--origin-x": `${windowMotion.origin.x}px`, "--origin-y": `${windowMotion.origin.y}px`, "--origin-w": `${windowMotion.origin.width}px`, "--origin-h": `${windowMotion.origin.height}px` }} aria-hidden="true" />}
 
       {!selectedProject && <p ref={titleRef} className={styles.archiveTitle}>Archive</p>}
